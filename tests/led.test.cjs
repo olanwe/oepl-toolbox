@@ -7,6 +7,22 @@ test('wire packet is exactly twelve bytes with counts, pauses and total repeats 
   const c=L.defaults();assert.equal(L.pattern(c),'21E0530A1C530A03530A0100');
   assert.deepEqual(L.fromPattern(L.pattern(c)),c);
 });
+test('nRF 0x002D uses native pulses, steady mode, hardware PWM and its own loop byte',()=>{
+  const c=L.defaults('nrf002d');
+  assert.deepEqual(L.levels(c.profile,'RGB','B'),[0,85,170,255]);
+  assert.deepEqual([0,1,14,15].map(code=>L.pulseDuration(c.profile,code,500)),[.5,1,14,500]);
+  c.pulseCode=15;c.repeats=255;
+  c.groups=[{color:[255,0,85],flashes:2,gapMs:500,afterMs:0},...c.groups.slice(1).map(g=>({...g,flashes:0}))];
+  assert.equal(L.pattern(c).slice(20,22),'FE');
+  assert.deepEqual(L.fromPattern(L.pattern(c),c.profile),c);
+  const a=L.analyze(c);
+  assert.equal(a.cycleMs,1000);assert.equal(a.durationMs,255000);assert.equal(a.activeMs,255000);
+  near(a.channelOnMs[2],85000);
+  assert.deepEqual(L.stateAt(a,500),[255,0,85]);
+  c.forever=true;
+  assert.equal(L.pattern(c).slice(20,22),'FF');
+  assert.equal(L.fromPattern(L.pattern(c),c.profile).forever,true);
+});
 test('all six channel orders round-trip every supported physical channel level',()=>{
   for(const profile of Object.keys(L.profiles))for(const order of L.orders)for(let i=0;i<3;i++)for(const value of L.levels(profile,order,L.channels[i])){
     const c=L.defaults(profile);c.order=order;c.groups[0].color=[0,0,0];c.groups[0].color[i]=value;

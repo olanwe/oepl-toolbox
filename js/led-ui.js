@@ -12,13 +12,14 @@
   function option(select,value,text){select.append(new Option(text,value));}
   function setTool(led){pause();$('ledDesigner').hidden=!led;document.querySelector('main > .intro').hidden=led;document.querySelector('.workspace').hidden=led;document.querySelector('.delivery').hidden=led;$('notice').hidden=led;for(const [id,active]of[['imageTool',!led],['ledTool',led]]){$(id).classList.toggle('active',active);$(id).setAttribute('aria-pressed',String(active));}}
   $('ledTool').onclick=()=>setTool(true);$('imageTool').onclick=()=>setTool(false);
-  for(const [key,p]of Object.entries(EPLED.profiles))option($('ledProfile'),key,p.name);
+  for(const [key,p]of Object.entries(EPLED.profiles))option($('ledProfile'),key,t(p.name));
   EPLED.orders.forEach(order=>option($('ledOrder'),order,order));
   function controls(){
     const p=EPLED.profiles[design.profile];$('ledProfile').value=design.profile;$('ledOrder').value=design.order;
-    $('ledPulse').replaceChildren();for(let code=p.minPulse;code<=15;code++)option($('ledPulse'),String(code),t('Stufe ')+(code+1)+' · '+ms(p.pwm?(code+1)*.7:code));
+    $('ledPulse').replaceChildren();for(let code=p.minPulse;code<=15;code++)option($('ledPulse'),String(code),t('Stufe ')+(code+1)+' · '+(p.hardwarePwm&&code===15?t('Dauerlicht pro Impulsintervall'):ms(EPLED.pulseDuration(design.profile,code))));
     $('ledPulse').value=design.pulseCode;$('ledRepeats').max=p.maxRepeats;$('ledRepeats').value=design.repeats;$('ledForever').disabled=!p.endless;$('ledForever').checked=design.forever;
     $('ledProfileInfo').textContent=t(p.note);
+    $('ledSteady').hidden=!p.hardwarePwm;
     $('ledOrderInfo').textContent=t('Protokollkanäle R/G/B treiben die physischen LED-Kanäle ')+design.order.split('').join('/')+t('. Die ausgewählten Farben werden entsprechend codiert.');
     groups();refresh();
   }
@@ -43,7 +44,7 @@
       const quick=element('div',undefined,'ledQuickColors');
       for(const [name,color]of[[t('Rot'),[255,0,0]],[t('Grün'),[0,255,0]],[t('Blau'),[0,0,255]],[t('Weiß'),[255,255,255]],[t('Aus'),[0,0,0]]]){const button=element('button',name);button.onclick=()=>{group.color=color.slice();picker.value=hex(color);selects.forEach((s,k)=>s.value=color[k]);refresh();};quick.append(button);}card.append(quick);
       const fields=element('div',undefined,'row'),p=EPLED.profiles[design.profile];
-      for(const [key,label,min,max,step]of[['flashes',t('Impulse'),p.pwm?0:1,p.maxFlashes,1],['gapMs',t('Impulspause (ms)'),p.minGap,1500,100],['afterMs',t('Danach (ms)'),p.minGap,25500,100]]){
+      for(const [key,label,min,max,step]of[['flashes',t('Impulse'),p.pwm?0:1,p.maxFlashes,1],['gapMs',t(p.hardwarePwm?'Impulsintervall (ms)':'Impulspause (ms)'),p.minGap,1500,100],['afterMs',t('Danach (ms)'),p.minGap,25500,100]]){
         const l=element('label',label),input=document.createElement('input');input.type='number';input.min=min;input.max=max;input.step=step;input.value=group[key];input.dataset.group=i;input.dataset.field=key;input.setAttribute('aria-label',label+t(' Gruppe ')+(i+1));
         input.oninput=()=>{group[key]=input.value.trim()===''?NaN:Number(input.value);refresh();};l.append(input);fields.append(l);
       }
@@ -53,9 +54,14 @@
   function profileChanged(){
     const old=design.profile;design.profile=$('ledProfile').value;const p=EPLED.profiles[design.profile];design.pulseCode=Math.max(p.minPulse,design.pulseCode);design.repeats=Math.min(p.maxRepeats,Math.max(1,design.repeats));design.forever=design.forever&&p.endless;
     design.groups.forEach(g=>{g.flashes=Math.min(p.maxFlashes,Math.max(p.pwm?0:1,g.flashes));g.gapMs=Math.max(p.minGap,g.gapMs);g.afterMs=Math.max(p.minGap,g.afterMs);g.color=p.pwm?EPLED.snap(g.color,design.profile,design.order):g.color.map(v=>v?255:0);});
-    controls();status(t('Profil gewechselt: Farben und Grenzen für ')+EPLED.profiles[design.profile].name+t(' angepasst')+(old!==design.profile?'.':t(' – identisch.')));
+    controls();status(t('Profil gewechselt: Farben und Grenzen für ')+t(EPLED.profiles[design.profile].name)+t(' angepasst')+(old!==design.profile?'.':t(' – identisch.')));
   }
   $('ledProfile').onchange=profileChanged;
+  $('ledSteady').onclick=()=>{
+    design.pulseCode=15;
+    design.groups.forEach((g,i)=>Object.assign(g,{flashes:i===0?15:0,gapMs:1500,afterMs:0}));
+    controls();
+  };
   $('ledOrder').onchange=()=>{design.order=$('ledOrder').value;design.groups.forEach(g=>g.color=EPLED.snap(g.color,design.profile,design.order));controls();};
   for(const id of ['ledPulse','ledRepeats','ledForever','ledCurrentR','ledCurrentG','ledCurrentB','ledVoltage','ledExtraCurrent'])$(id).addEventListener('input',refresh);
   function calibration(){return {currents:[number('ledCurrentR'),number('ledCurrentG'),number('ledCurrentB')],voltage:number('ledVoltage'),extraMa:number('ledExtraCurrent')};}
@@ -107,7 +113,7 @@
     $('ledEnergyNote').textContent=(a.forever?t('Endlos: Gesamtzeit und Gesamtenergie sind unbegrenzt; alle Tabellenwerte gelten für einen Durchlauf. '):t('Werte gelten für alle ')+a.config.repeats+t(' Durchläufe. '))+ t('Mittlerer Modellstrom: ')+fmt(a.averageMa,5)+t(' mA. Hochgerechnet bei fortlaufender gleicher Sequenz: ')+fmt(a.averageMa,5)+t(' mAh pro Stunde. LED-Anteil ')+fmt(a.ledMah*1000,4)+t(' µAh, Zusatzanteil ')+fmt(a.controllerMah*1000,4)+t(' µAh. Pulsfenster enthalten interne PWM-Aus-Zeiten; „LED an“ zählt nur Zeiten, in denen mindestens ein Kanal eingeschaltet ist. Keine Batterielaufzeitprognose.');
   }
   function drawSimulation(){
-    if(!analysis)return;const mode=$('ledSimulationMode').value,color=EPLED.stateAt(analysis,simulationTime,{pwm:mode==='pwm',holdMs:mode==='visible'?Math.max(0,60-analysis.pulseMs):0}),lit=color.some(v=>v);
+    if(!analysis)return;const mode=$('ledSimulationMode').value,color=EPLED.stateAt(analysis,simulationTime,{pwm:mode==='pwm',holdMs:mode==='visible'&&!(EPLED.profiles[analysis.config.profile].hardwarePwm&&analysis.config.pulseCode===15)?Math.max(0,60-analysis.pulseMs):0}),lit=color.some(v=>v);
     $('ledBulb').style.setProperty('--led-color',lit?hex(color):'#111b19');$('ledBulb').classList.toggle('lit',lit);$('ledColorLabel').textContent=lit?'LED '+hex(color):t('LED aus');
     $('ledClock').textContent=ms(simulationTime)+' / '+(analysis.forever?'∞':ms(analysis.durationMs))+t(' · Durchlauf ')+Math.min(analysis.forever?Infinity:analysis.config.repeats,Math.floor(simulationTime/analysis.cycleMs)+1);
     $('ledSeek').value=simulationTime%(analysis.forever?analysis.cycleMs:analysis.durationMs+1);

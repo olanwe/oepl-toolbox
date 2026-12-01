@@ -1,6 +1,13 @@
 /* English UI catalog. German source strings are stable translation keys. */
 (function(root) {
-  const messages = {
+const messages = {
+  "nRF52811 · Newton M3 (bis FW 0x2C)": "nRF52811 · Newton M3 (through FW 0x2C)",
+  "nRF52811 · Newton M3 Universal (ab FW 0x2D)": "nRF52811 · Newton M3 Universal (FW 0x2D and later)",
+  "Dauerlicht vorbereiten": "Set up steady light",
+  "Dauerlicht pro Impulsintervall": "Steady light for the pulse interval",
+  "Dauerlicht benötigt ein Impulsintervall von mindestens 100 ms.": "Steady light needs a pulse interval of at least 100 ms.",
+  "Impulsintervall (ms)": "Pulse interval (ms)",
+  "Hardware-PWM mit 16 kHz. Code 15 leuchtet bis zum nächsten Impuls; für Dauerlicht nur gleichfarbige Gruppen ohne Nachpause verwenden. Funk und Taster können die Sequenz unterbrechen.": "16 kHz hardware PWM. Code 15 stays on for the pulse interval. Use groups with the same color and no trailing delay for steady light. Radio activity and button presses can interrupt the sequence.",
   "BWRY · generische Näherung (feine Raster)": "BWRY · generic approximation (fine patterns)",
   "Abgerundete Referenzfarben aus Foto-/Herstellervergleichen; Rasterwirkung aus Kamera-/Scannervergleichen angenähert. Kein universelles Panelprofil.": "Rounded references from photo/manufacturer comparisons; fine-pattern response approximated from camera/scanner comparisons. Not a universal panel calibration.",
   "Mischungsmodell": "Mixture model",

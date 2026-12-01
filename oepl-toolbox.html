@@ -824,6 +824,7 @@ main,footer { max-width:none; }
 <div class="ledLayout"><div>
 <section><h2><span>01</span> <span data-i18n="Hardware &amp; Ablauf">Hardware &amp; Ablauf</span></h2>
 <label><span data-i18n="Firmwareprofil">Firmwareprofil</span><select id="ledProfile"></select></label><p id="ledProfileInfo" class="hint"></p>
+<button id="ledSteady" type="button" data-i18n="Dauerlicht vorbereiten" hidden>Dauerlicht vorbereiten</button>
 <label><span data-i18n="Kanalreihenfolge">Kanalreihenfolge</span><select id="ledOrder"></select></label><p id="ledOrderInfo" class="hint"></p>
 <div class="row"><label><span data-i18n="Pulsstufe">Pulsstufe</span><select id="ledPulse"></select></label><label><span data-i18n="Gesamtdurchläufe">Gesamtdurchläufe</span><input id="ledRepeats" type="number" min="1" max="254" value="2"></label></div>
 <label class="check"><input id="ledForever" type="checkbox"> <span data-i18n="Endlos wiederholen">Endlos wiederholen</span></label>
@@ -1674,7 +1675,14 @@ function getImageDataFromImage(idOrElement){
 <script>
 /* English UI catalog. German source strings are stable translation keys. */
 (function(root) {
-  const messages = {
+const messages = {
+  "nRF52811 · Newton M3 (bis FW 0x2C)": "nRF52811 · Newton M3 (through FW 0x2C)",
+  "nRF52811 · Newton M3 Universal (ab FW 0x2D)": "nRF52811 · Newton M3 Universal (FW 0x2D and later)",
+  "Dauerlicht vorbereiten": "Set up steady light",
+  "Dauerlicht pro Impulsintervall": "Steady light for the pulse interval",
+  "Dauerlicht benötigt ein Impulsintervall von mindestens 100 ms.": "Steady light needs a pulse interval of at least 100 ms.",
+  "Impulsintervall (ms)": "Pulse interval (ms)",
+  "Hardware-PWM mit 16 kHz. Code 15 leuchtet bis zum nächsten Impuls; für Dauerlicht nur gleichfarbige Gruppen ohne Nachpause verwenden. Funk und Taster können die Sequenz unterbrechen.": "16 kHz hardware PWM. Code 15 stays on for the pulse interval. Use groups with the same color and no trailing delay for steady light. Radio activity and button presses can interrupt the sequence.",
   "BWRY · generische Näherung (feine Raster)": "BWRY · generic approximation (fine patterns)",
   "Abgerundete Referenzfarben aus Foto-/Herstellervergleichen; Rasterwirkung aus Kamera-/Scannervergleichen angenähert. Kein universelles Panelprofil.": "Rounded references from photo/manufacturer comparisons; fine-pattern response approximated from camera/scanner comparisons. Not a universal panel calibration.",
   "Mischungsmodell": "Mixture model",
@@ -5066,8 +5074,10 @@ function getImageDataFromImage(idOrElement){
   'use strict';
   const t = (key, values) => root.I18N ? root.I18N.t(key, values) : key;
   const profiles = {
-    nrf: {name:'nRF52811 · OEPL Newton M3', pwm:true, minGap:0, maxFlashes:15, maxRepeats:254, minPulse:0, endless:true, terminalDelay:true,
+    nrf: {name:'nRF52811 · Newton M3 (bis FW 0x2C)', pwm:true, minGap:0, maxFlashes:15, maxRepeats:254, minPulse:0, endless:true, terminalDelay:true,
       note:'7 PWM-Zeitschlitze à 100 µs pro Stufe. Beginn/Unterbrechung hängt vom Schlaf- und Funkzyklus ab. Code 0 bedeutet hier 0,7 ms; Code 15 bedeutet 11,2 ms.'},
+    nrf002d: {name:'nRF52811 · Newton M3 Universal (ab FW 0x2D)', pwm:true, hardwarePwm:true, minGap:0, maxFlashes:15, maxRepeats:255, minPulse:0, endless:true, terminalDelay:true,
+      note:'Hardware-PWM mit 16 kHz. Code 15 leuchtet bis zum nächsten Impuls; für Dauerlicht nur gleichfarbige Gruppen ohne Nachpause verwenden. Funk und Taster können die Sequenz unterbrechen.'},
     esp32: {name:'ESP32 · OpenDisplay Firmware', pwm:true, minGap:0, maxFlashes:15, maxRepeats:254, minPulse:0, endless:true, terminalDelay:true,
       note:'OpenDisplay-Firmware mit OEPL-LED-Payload: gleiche 7-Slot-PWM, bei Pause 0 mindestens 1 ms Schedulerpause. Kein allgemeines Profil für jeden ESP32 oder die AP-Status-LED.'},
     efr32: {name:'EFR32xG22 · OEPL RGB', pwm:false, minGap:100, maxFlashes:16, maxRepeats:256, minPulse:1, endless:false, terminalDelay:false,
@@ -5079,7 +5089,11 @@ function getImageDataFromImage(idOrElement){
   function levels(profile,order,channel) {
     const p=profiles[profile];if(!p||!orders.includes(order))throw Error(t('Unbekanntes LED-Profil oder Kanalfolge.'));
     if(!p.pwm)return [0,255];
-    return order.indexOf(channel)===2?[0,109,182,255]:[0,36,73,109,146,182,219,255];
+    return order.indexOf(channel)===2?(p.hardwarePwm?[0,85,170,255]:[0,109,182,255]):[0,36,73,109,146,182,219,255];
+  }
+  function pulseDuration(profile,code,gapMs=0) {
+    const p=profiles[profile];
+    return p.hardwarePwm?(code===15?gapMs:code||.5):p.pwm?(code+1)*.7:code;
   }
   function snap(rgb,profile,order) {return rgb.map((v,i)=>levels(profile,order,channels[i]).reduce((a,b)=>Math.abs(v-a)<=Math.abs(v-b)?a:b));}
   function defaults(profile='nrf') {
@@ -5100,6 +5114,7 @@ function getImageDataFromImage(idOrElement){
       g.color.forEach((v,k)=>{integer(v,0,255,t('Farbwert'));if(!levels(input.profile,input.order,channels[k]).includes(v))throw Error(t('Gruppe ')+(i+1)+t(': Farbe passt nicht zu den verfügbaren Stufen.'));});
       integer(g.flashes,p.pwm?0:1,p.maxFlashes,t('Blinkanzahl'));integer(g.gapMs,p.minGap,1500,t('Pause zwischen Impulsen (ms)'));integer(g.afterMs,p.minGap,25500,t('Pause nach Gruppe (ms)'));
       if(g.gapMs%100||g.afterMs%100)throw Error(t('Pausen müssen Vielfache von 100 ms sein.'));
+      if(p.hardwarePwm&&input.pulseCode===15&&g.flashes>0&&!g.gapMs)throw Error(t('Dauerlicht benötigt ein Impulsintervall von mindestens 100 ms.'));
       return {color:g.color.slice(),flashes:g.flashes,gapMs:g.gapMs,afterMs:g.afterMs};
     });
     return {format:'img2vlw-led-v1',profile:input.profile,order:input.order,pulseCode:input.pulseCode,repeats:input.repeats,forever:input.forever,groups};
@@ -5116,7 +5131,7 @@ function getImageDataFromImage(idOrElement){
     const c=validate(input),p=profiles[c.profile],bytes=new Uint8Array(12);
     bytes[0]=(c.pulseCode<<4)|1;
     c.groups.forEach((g,i)=>{const at=1+i*3;bytes[at]=packedColor(g.color,c.profile,c.order).byte;bytes[at+1]=((g.gapMs/100)<<4)|(p.pwm?g.flashes:g.flashes-1);bytes[at+2]=g.afterMs/100;});
-    bytes[10]=c.forever?254:c.repeats-1;
+    bytes[10]=c.forever?(p.hardwarePwm?255:254):c.repeats-1;
     return Array.from(bytes,v=>v.toString(16).padStart(2,'0')).join('').toUpperCase();
   }
   function fromPattern(hex,profile='nrf',order='RGB') {
@@ -5124,28 +5139,34 @@ function getImageDataFromImage(idOrElement){
     const b=hex.match(/../g).map(v=>parseInt(v,16)),p=profiles[profile];
     if(!p||!orders.includes(order))throw Error(t('Unbekanntes Profil oder Kanalfolge.'));
     if((b[0]&15)!==1||b[11]!==0)throw Error(t('Unterstützt wird LED-Modus 1 mit Reservebyte 00.'));
-    if(p.pwm&&b[10]===255)throw Error(t('Wiederholwert FF ist bei diesem Quellstand kein sicherer Endloswert; FE verwenden.'));
-    const result=defaults(profile);result.order=order;result.pulseCode=b[0]>>4;result.forever=p.endless&&b[10]===254;result.repeats=result.forever?1:b[10]+1;
+    if(p.pwm&&!p.hardwarePwm&&b[10]===255)throw Error(t('Wiederholwert FF ist bei diesem Quellstand kein sicherer Endloswert; FE verwenden.'));
+    const result=defaults(profile);result.order=order;result.pulseCode=b[0]>>4;result.forever=p.endless&&b[10]===(p.hardwarePwm?255:254);result.repeats=result.forever?1:b[10]+1;
     result.groups=[0,1,2].map(i=>{const at=1+i*3,raw=[b[at]>>5,(b[at]>>2)&7,b[at]&3],color=[0,0,0];
       order.split('').forEach((channel,slot)=>{color[channels.indexOf(channel)]=p.pwm?levels(profile,order,channel)[raw[slot]]:(raw[slot]?255:0);});
       return {color,flashes:(b[at+1]&15)+(p.pwm?0:1),gapMs:(b[at+1]>>4)*100,afterMs:b[at+2]*100};});
     return validate(result);
   }
   function analyze(input,calibration={}) {
-    const config=validate(input),p=profiles[config.profile],pulseMs=p.pwm?(config.pulseCode+1)*.7:config.pulseCode;
+    const config=validate(input),p=profiles[config.profile],pulseMs=pulseDuration(config.profile,config.pulseCode);
     const currents=calibration.currents||[2,2,2],voltage=calibration.voltage??3,extraMa=calibration.extraMa??0;
     if(!Array.isArray(currents)||currents.length!==3||currents.some(v=>!Number.isFinite(v)||v<0||v>100)||!Number.isFinite(voltage)||voltage<=0||voltage>60||!Number.isFinite(extraMa)||extraMa<0||extraMa>500)throw Error(t('Kalibrierung: Kanalströme 0–100 mA, Zusatzstrom 0–500 mA, Spannung größer 0 bis 60 V.'));
     const segments=[],channelOnMs=[0,0,0],colorTotals=new Map();let time=0,anyOnMs=0,activeMs=0;
     const add=(duration,group,on,color,raw)=>{if(duration>0){segments.push({start:time,end:time+duration,group,on,color,raw});time+=duration;}};
     config.groups.forEach((g,group)=>{
       const {raw}=packedColor(g.color,config.profile,config.order),duty=[0,0,0];let union=0;
-      if(p.pwm){for(let slot=0;slot<7;slot++) {let any=false;config.order.split('').forEach((ch,wire)=>{if(raw[wire]>=thresholds[wire][slot]){duty[channels.indexOf(ch)]+=1/7;any=true;}});if(any)union+=1/7;}}
+      if(p.hardwarePwm){
+        if(!g.flashes)return;
+        config.order.split('').forEach((ch,wire)=>{duty[channels.indexOf(ch)]=raw[wire]/(wire===2?3:7);});
+        union=Math.max(...duty);
+      }else if(p.pwm){for(let slot=0;slot<7;slot++) {let any=false;config.order.split('').forEach((ch,wire)=>{if(raw[wire]>=thresholds[wire][slot]){duty[channels.indexOf(ch)]+=1/7;any=true;}});if(any)union+=1/7;}}
       else {g.color.forEach((v,i)=>duty[i]=v?1:0);union=g.color.some(v=>v)?1:0;}
       const key=g.color.join(','),total=colorTotals.get(key)||{color:g.color.slice(),flashes:0,windowMs:0,onMs:0,channelMs:[0,0,0]};
       for(let flash=0;flash<g.flashes;flash++){
-        add(pulseMs,group,true,g.color,raw);activeMs+=pulseMs;anyOnMs+=pulseMs*union;
-        duty.forEach((d,i)=>{channelOnMs[i]+=pulseMs*d;total.channelMs[i]+=pulseMs*d;});total.flashes++;total.windowMs+=pulseMs;total.onMs+=pulseMs*union;
-        add(config.profile==='esp32'?Math.max(1,g.gapMs):g.gapMs,group,false,[0,0,0],null);
+        const duration=p.hardwarePwm?pulseDuration(config.profile,config.pulseCode,g.gapMs):pulseMs;
+        add(duration,group,true,g.color,raw);activeMs+=duration;anyOnMs+=duration*union;
+        duty.forEach((d,i)=>{channelOnMs[i]+=duration*d;total.channelMs[i]+=duration*d;});total.flashes++;total.windowMs+=duration;total.onMs+=duration*union;
+        const pause=p.hardwarePwm?Math.max(0,g.gapMs-Math.floor(duration)):config.profile==='esp32'?Math.max(1,g.gapMs):g.gapMs;
+        add(pause,group,false,[0,0,0],null);
       }
       colorTotals.set(key,total);add(g.afterMs,group,false,[0,0,0],null);
     });
@@ -5164,11 +5185,16 @@ function getImageDataFromImage(idOrElement){
     if(!segment)return [0,0,0];
     if(!pwm||!profiles[analysis.config.profile].pwm)return segment.color.slice();
     if(t>=segment.end)return [0,0,0];
+    if(profiles[analysis.config.profile].hardwarePwm){
+      const phase=((t-segment.start)*16)%1,result=[0,0,0];
+      analysis.config.order.split('').forEach((ch,wire)=>{if(phase<segment.raw[wire]/(wire===2?3:7))result[channels.indexOf(ch)]=255;});
+      return result;
+    }
     const slot=Math.min(6,Math.floor(((t-segment.start)%.7)/.1)),result=[0,0,0];
     analysis.config.order.split('').forEach((ch,wire)=>{if(segment.raw[wire]>=thresholds[wire][slot])result[channels.indexOf(ch)]=255;});
     return result;
   }
-  root.EPLED={profiles,orders,channels,levels,snap,defaults,validate,packedColor,pattern,fromPattern,analyze,stateAt};
+  root.EPLED={profiles,orders,channels,levels,snap,pulseDuration,defaults,validate,packedColor,pattern,fromPattern,analyze,stateAt};
   if(typeof module!=='undefined')module.exports=root.EPLED;
 })(globalThis);
 
@@ -5188,13 +5214,14 @@ function getImageDataFromImage(idOrElement){
   function option(select,value,text){select.append(new Option(text,value));}
   function setTool(led){pause();$('ledDesigner').hidden=!led;document.querySelector('main > .intro').hidden=led;document.querySelector('.workspace').hidden=led;document.querySelector('.delivery').hidden=led;$('notice').hidden=led;for(const [id,active]of[['imageTool',!led],['ledTool',led]]){$(id).classList.toggle('active',active);$(id).setAttribute('aria-pressed',String(active));}}
   $('ledTool').onclick=()=>setTool(true);$('imageTool').onclick=()=>setTool(false);
-  for(const [key,p]of Object.entries(EPLED.profiles))option($('ledProfile'),key,p.name);
+  for(const [key,p]of Object.entries(EPLED.profiles))option($('ledProfile'),key,t(p.name));
   EPLED.orders.forEach(order=>option($('ledOrder'),order,order));
   function controls(){
     const p=EPLED.profiles[design.profile];$('ledProfile').value=design.profile;$('ledOrder').value=design.order;
-    $('ledPulse').replaceChildren();for(let code=p.minPulse;code<=15;code++)option($('ledPulse'),String(code),t('Stufe ')+(code+1)+' · '+ms(p.pwm?(code+1)*.7:code));
+    $('ledPulse').replaceChildren();for(let code=p.minPulse;code<=15;code++)option($('ledPulse'),String(code),t('Stufe ')+(code+1)+' · '+(p.hardwarePwm&&code===15?t('Dauerlicht pro Impulsintervall'):ms(EPLED.pulseDuration(design.profile,code))));
     $('ledPulse').value=design.pulseCode;$('ledRepeats').max=p.maxRepeats;$('ledRepeats').value=design.repeats;$('ledForever').disabled=!p.endless;$('ledForever').checked=design.forever;
     $('ledProfileInfo').textContent=t(p.note);
+    $('ledSteady').hidden=!p.hardwarePwm;
     $('ledOrderInfo').textContent=t('Protokollkanäle R/G/B treiben die physischen LED-Kanäle ')+design.order.split('').join('/')+t('. Die ausgewählten Farben werden entsprechend codiert.');
     groups();refresh();
   }
@@ -5219,7 +5246,7 @@ function getImageDataFromImage(idOrElement){
       const quick=element('div',undefined,'ledQuickColors');
       for(const [name,color]of[[t('Rot'),[255,0,0]],[t('Grün'),[0,255,0]],[t('Blau'),[0,0,255]],[t('Weiß'),[255,255,255]],[t('Aus'),[0,0,0]]]){const button=element('button',name);button.onclick=()=>{group.color=color.slice();picker.value=hex(color);selects.forEach((s,k)=>s.value=color[k]);refresh();};quick.append(button);}card.append(quick);
       const fields=element('div',undefined,'row'),p=EPLED.profiles[design.profile];
-      for(const [key,label,min,max,step]of[['flashes',t('Impulse'),p.pwm?0:1,p.maxFlashes,1],['gapMs',t('Impulspause (ms)'),p.minGap,1500,100],['afterMs',t('Danach (ms)'),p.minGap,25500,100]]){
+      for(const [key,label,min,max,step]of[['flashes',t('Impulse'),p.pwm?0:1,p.maxFlashes,1],['gapMs',t(p.hardwarePwm?'Impulsintervall (ms)':'Impulspause (ms)'),p.minGap,1500,100],['afterMs',t('Danach (ms)'),p.minGap,25500,100]]){
         const l=element('label',label),input=document.createElement('input');input.type='number';input.min=min;input.max=max;input.step=step;input.value=group[key];input.dataset.group=i;input.dataset.field=key;input.setAttribute('aria-label',label+t(' Gruppe ')+(i+1));
         input.oninput=()=>{group[key]=input.value.trim()===''?NaN:Number(input.value);refresh();};l.append(input);fields.append(l);
       }
@@ -5229,9 +5256,14 @@ function getImageDataFromImage(idOrElement){
   function profileChanged(){
     const old=design.profile;design.profile=$('ledProfile').value;const p=EPLED.profiles[design.profile];design.pulseCode=Math.max(p.minPulse,design.pulseCode);design.repeats=Math.min(p.maxRepeats,Math.max(1,design.repeats));design.forever=design.forever&&p.endless;
     design.groups.forEach(g=>{g.flashes=Math.min(p.maxFlashes,Math.max(p.pwm?0:1,g.flashes));g.gapMs=Math.max(p.minGap,g.gapMs);g.afterMs=Math.max(p.minGap,g.afterMs);g.color=p.pwm?EPLED.snap(g.color,design.profile,design.order):g.color.map(v=>v?255:0);});
-    controls();status(t('Profil gewechselt: Farben und Grenzen für ')+EPLED.profiles[design.profile].name+t(' angepasst')+(old!==design.profile?'.':t(' – identisch.')));
+    controls();status(t('Profil gewechselt: Farben und Grenzen für ')+t(EPLED.profiles[design.profile].name)+t(' angepasst')+(old!==design.profile?'.':t(' – identisch.')));
   }
   $('ledProfile').onchange=profileChanged;
+  $('ledSteady').onclick=()=>{
+    design.pulseCode=15;
+    design.groups.forEach((g,i)=>Object.assign(g,{flashes:i===0?15:0,gapMs:1500,afterMs:0}));
+    controls();
+  };
   $('ledOrder').onchange=()=>{design.order=$('ledOrder').value;design.groups.forEach(g=>g.color=EPLED.snap(g.color,design.profile,design.order));controls();};
   for(const id of ['ledPulse','ledRepeats','ledForever','ledCurrentR','ledCurrentG','ledCurrentB','ledVoltage','ledExtraCurrent'])$(id).addEventListener('input',refresh);
   function calibration(){return {currents:[number('ledCurrentR'),number('ledCurrentG'),number('ledCurrentB')],voltage:number('ledVoltage'),extraMa:number('ledExtraCurrent')};}
@@ -5283,7 +5315,7 @@ function getImageDataFromImage(idOrElement){
     $('ledEnergyNote').textContent=(a.forever?t('Endlos: Gesamtzeit und Gesamtenergie sind unbegrenzt; alle Tabellenwerte gelten für einen Durchlauf. '):t('Werte gelten für alle ')+a.config.repeats+t(' Durchläufe. '))+ t('Mittlerer Modellstrom: ')+fmt(a.averageMa,5)+t(' mA. Hochgerechnet bei fortlaufender gleicher Sequenz: ')+fmt(a.averageMa,5)+t(' mAh pro Stunde. LED-Anteil ')+fmt(a.ledMah*1000,4)+t(' µAh, Zusatzanteil ')+fmt(a.controllerMah*1000,4)+t(' µAh. Pulsfenster enthalten interne PWM-Aus-Zeiten; „LED an“ zählt nur Zeiten, in denen mindestens ein Kanal eingeschaltet ist. Keine Batterielaufzeitprognose.');
   }
   function drawSimulation(){
-    if(!analysis)return;const mode=$('ledSimulationMode').value,color=EPLED.stateAt(analysis,simulationTime,{pwm:mode==='pwm',holdMs:mode==='visible'?Math.max(0,60-analysis.pulseMs):0}),lit=color.some(v=>v);
+    if(!analysis)return;const mode=$('ledSimulationMode').value,color=EPLED.stateAt(analysis,simulationTime,{pwm:mode==='pwm',holdMs:mode==='visible'&&!(EPLED.profiles[analysis.config.profile].hardwarePwm&&analysis.config.pulseCode===15)?Math.max(0,60-analysis.pulseMs):0}),lit=color.some(v=>v);
     $('ledBulb').style.setProperty('--led-color',lit?hex(color):'#111b19');$('ledBulb').classList.toggle('lit',lit);$('ledColorLabel').textContent=lit?'LED '+hex(color):t('LED aus');
     $('ledClock').textContent=ms(simulationTime)+' / '+(analysis.forever?'∞':ms(analysis.durationMs))+t(' · Durchlauf ')+Math.min(analysis.forever?Infinity:analysis.config.repeats,Math.floor(simulationTime/analysis.cycleMs)+1);
     $('ledSeek').value=simulationTime%(analysis.forever?analysis.cycleMs:analysis.durationMs+1);
