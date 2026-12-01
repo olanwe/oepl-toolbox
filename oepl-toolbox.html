@@ -4492,14 +4492,42 @@ function getImageDataFromImage(idOrElement){
   $('optPreset').onchange=()=>{if($('optPreset').value!=='custom')optimizationPreset($('optPreset').value);};
   $('optReset').onclick=()=>optimizationPreset('off');
   for(const key of optimizationKinds){const suffix=key[0].toUpperCase()+key.slice(1);for(const id of ['opt'+suffix,'opt'+suffix+'Strength'])$(id).addEventListener('input',()=>{syncOptimization(key);$('optPreset').value='custom';schedule();});}
+  function drawScaled(ctx,input,rect,dx,dy,dw,dh,smoothing) {
+    if(smoothing||(dw===rect.w&&dh===rect.h&&[dx,dy,rect.x,rect.y,dw,dh].every(Number.isInteger))) {
+      ctx.drawImage(input,rect.x,rect.y,rect.w,rect.h,dx,dy,dw,dh);
+      return;
+    }
+    // Canvas implementations may still filter when shrinking with smoothing disabled.
+    const left=Math.max(0,Math.ceil(dx-.5)),top=Math.max(0,Math.ceil(dy-.5));
+    const right=Math.min(ctx.canvas.width,Math.ceil(dx+dw-.5)),bottom=Math.min(ctx.canvas.height,Math.ceil(dy+dh-.5));
+    if(left>=right||top>=bottom)return;
+    const sampleX=x=>Math.floor(rect.x+(x+.5-dx)*rect.w/dw);
+    const sampleY=y=>Math.floor(rect.y+(y+.5-dy)*rect.h/dh);
+    const sourceX=sampleX(left),sourceY=sampleY(top);
+    const scratch=document.createElement('canvas');
+    const sourceWidth=sampleX(right-1)-sourceX+1,sourceHeight=sampleY(bottom-1)-sourceY+1;
+    scratch.width=sourceWidth;scratch.height=sourceHeight;
+    const work=scratch.getContext('2d',{willReadFrequently:true});
+    work.drawImage(input,-sourceX,-sourceY);
+    const sourcePixels=new Uint32Array(work.getImageData(0,0,sourceWidth,sourceHeight).data.buffer);
+    const scaled=ctx.createImageData(right-left,bottom-top);
+    const pixels=new Uint32Array(scaled.data.buffer);
+    const columns=Int32Array.from({length:scaled.width},(_,x)=>sampleX(left+x)-sourceX);
+    for(let y=0;y<scaled.height;y++){
+      const sourceRow=(sampleY(top+y)-sourceY)*sourceWidth,targetRow=y*scaled.width;
+      for(let x=0;x<scaled.width;x++)pixels[targetRow+x]=sourcePixels[sourceRow+columns[x]];
+    }
+    scratch.width=scaled.width;scratch.height=scaled.height;
+    work.putImageData(scaled,0,0);
+    ctx.drawImage(scratch,left,top);
+  }
   function optimizedSource(rect,dw,dh,smoothing){
     const options=optimizationOptions();if(!Object.values(options).some(v=>v>0))return null;
     // Bound preprocessing memory for very large originals while retaining a high-resolution mask.
     const scale=Math.min(1,Math.sqrt(2000000/(rect.w*rect.h))),w=Math.max(1,Math.round(rect.w*scale)),h=Math.max(1,Math.round(rect.h*scale));
     const canvas=document.createElement('canvas');canvas.width=w;canvas.height=h;
     const context=canvas.getContext('2d',{willReadFrequently:true});
-    if(options.smooth>0)context.imageSmoothingEnabled=smoothing;
-    context.drawImage(image,rect.x,rect.y,rect.w,rect.h,0,0,w,h);
+    drawScaled(context,image,rect,0,0,w,h,options.smooth===0||smoothing);
     options.lineRadius=Math.round(Math.min(w/Math.max(1,dw),h/Math.max(1,dh))*1.5);
     const prepared=Illustration.prepare(context.getImageData(0,0,w,h).data,w,h,colors(),options);context.putImageData(new ImageData(prepared.data,w,h),0,0);
     return {canvas,prepared,options};
@@ -4511,7 +4539,7 @@ function getImageDataFromImage(idOrElement){
       target.width = w; target.height = h; const ctx = target.getContext('2d', {willReadFrequently: true});
       if (!$('transparent').checked) { ctx.fillStyle = '#ffffff'; ctx.fillRect(0, 0, w, h); }
       const smoothing = $('smooth').value === 'yes';
-      ctx.imageSmoothingEnabled = smoothing; ctx.imageSmoothingQuality = 'high';
+      ctx.imageSmoothingQuality = 'high';
       let dw = w, dh = h;
       if (['native','free'].includes($('fit').value)) {
         if ($('fit').value==='native'&&![rect.x,rect.y,rect.w,rect.h].every(Number.isInteger)) throw Error(t('Für 1:1 bitte einen Ausschnitt mit ganzzahligen Pixelmaßen wählen (Seitenverhältnis-Bindung ggf. lösen).'));
@@ -4527,7 +4555,10 @@ function getImageDataFromImage(idOrElement){
       const dx=placed?Math.floor((w-dw)/2)+val('offsetX'):(w-dw)/2,dy=placed?Math.floor((h-dh)/2)+val('offsetY'):(h-dh)/2;
       if(dx>=w||dy>=h||dx+dw<=0||dy+dh<=0)throw Error(t('Das Bild liegt außerhalb des Displays. Bitte zentrieren oder den Versatz ändern.'));
       const enhanced=optimizedSource(rect,dw,dh,smoothing);
-      if(enhanced&&enhanced.options.smooth>0)ctx.drawImage(enhanced.canvas,dx,dy,dw,dh);else ctx.drawImage(image,rect.x,rect.y,rect.w,rect.h,dx,dy,dw,dh);
+      if(enhanced&&enhanced.options.smooth>0){
+        const {canvas}=enhanced;
+        drawScaled(ctx,canvas,{x:0,y:0,w:canvas.width,h:canvas.height},dx,dy,dw,dh,smoothing);
+      }else drawScaled(ctx,image,rect,dx,dy,dw,dh,smoothing);
       const options = Object.fromEntries(Object.keys(defaults).map(id => [id, val(id)]));
       displayResult = EP.quantize(ctx.getImageData(0, 0, w, h).data, w, h, colors(), {...options, dither: $('dither').value, mixColors:val('mixColors'), biases, ...colorProfileEditor?.calculation});
       if(enhanced)displayResult=Illustration.apply(displayResult,Illustration.resizeMasks(enhanced.prepared,w,h,dx,dy,dw,dh),colors(),enhanced.options);
